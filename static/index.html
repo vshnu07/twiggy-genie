@@ -1,0 +1,50 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twiggy Genie 🧞</title><style>
+body{font-family:system-ui;margin:0;background:#fff7ed;color:#1c1917}header{background:#ea580c;color:#fff;padding:16px 20px}
+main{display:grid;grid-template-columns:1fr 320px;gap:16px;padding:16px;max-width:1100px;margin:auto}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+.card{background:#fff;border-radius:14px;padding:16px;box-shadow:0 2px 10px #0001}
+#log{height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.msg{padding:10px 12px;border-radius:12px;max-width:85%}.me{background:#ffedd5;align-self:flex-end}.bot{background:#f5f5f4}
+.tool{font-family:monospace;font-size:12px;color:#9a3412}input,select,button{padding:10px;border-radius:10px;border:1px solid #d6d3d1}
+button{background:#ea580c;color:#fff;border:0;cursor:pointer}.row{display:flex;gap:8px;margin-top:10px}.row input{flex:1}
+label{font-size:13px;display:block;margin:8px 0 4px}</style></head><body>
+<header><h2>🧞 Twiggy Genie</h2><div>Order food from any AI assistant over MCP — or chat here. Same tools, same guardrails.</div></header>
+<main><section class="card"><h3>Your profile</h3>
+<label>Diet</label><select id="diet"><option>veg</option><option>jain</option><option>egg</option><option>nonveg</option></select>
+<label>Allergens (comma separated)</label><input id="allergens" value="peanut">
+<label>City</label><select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+<label>Budget ₹</label><input id="budget" type="number" value="500">
+<label>Address</label><input id="address" value="Home, Bengaluru">
+<div class="row"><button onclick="saveProfile()">Save profile / get token</button></div>
+<p class="tool" id="token"></p>
+<h3>Chat with Genie</h3><div id="log"></div>
+<div class="row"><input id="msg" placeholder="spicy veg biryani under 300, no peanuts" onkeydown="if(event.key=='Enter')send()">
+<button onclick="send()">Send</button></div></section>
+<aside class="card"><h3>🛒 Live cart</h3><div id="cart">Empty</div>
+<h3>Tool trace</h3><div id="trace"></div>
+<p style="font-size:13px">MCP endpoint: <code>POST /mcp</code> (Bearer token). Tools: search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order, cancel_order.</p>
+</aside></main><script>
+let token="";
+async function saveProfile(){const body={diet:diet.value,allergens:allergens.value.split(',').map(s=>s.trim()).filter(Boolean),
+ city:city.value,budget:+budget.value||null,address:address.value};
+ const r=await fetch('/api/eval/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const d=await r.json();token=d.token;document.getElementById('token').textContent='Bearer '+token;
+ add('bot','Profile saved. Tell me what you are craving!');}
+function add(cls,text){const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;log.appendChild(d);log.scrollTop=1e9;return d}
+function renderCart(c){cart.innerHTML=c.items.length?c.items.map(i=>`${i.quantity} × ${i.name} — ₹${i.line_total}`).join('<br>')+`<hr><b>Subtotal ₹${c.subtotal}</b>`:'Empty'}
+async function send(){if(!token)await saveProfile();const text=msg.value.trim();if(!text)return;msg.value='';add('me',text);
+ const bubble=add('bot','…');trace.innerHTML='';
+ const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,Accept:'text/event-stream'},body:JSON.stringify({message:text})});
+ const reader=r.body.getReader(),dec=new TextDecoder();let buf='',reply='';
+ while(true){const{done,value}=await reader.read();if(done)break;buf+=dec.decode(value);
+  for(const part of buf.split('\n\n')){const m=part.match(/event: (\w+)\ndata: (.*)/s);if(!m)continue;
+   const data=JSON.parse(m[2]);
+   if(m[1]=='tool')trace.innerHTML+=`<div class="tool">🔧 ${data.tool}(${JSON.stringify(data.args)}) ${data.ok?'✓':'✗ '+data.error}</div>`;
+   if(m[1]=='cart')renderCart(data);
+   if(m[1]=='token'){reply+=data;bubble.textContent=reply;}}
+  buf=buf.slice(buf.lastIndexOf('\n\n')+2);}
+ // refresh cart after order placement etc.
+ const c=await(await fetch('/api/cart',{headers:{Authorization:'Bearer '+token}})).json();renderCart(c);}
+saveProfile();
+</script></body></html>
